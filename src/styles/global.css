@@ -74,7 +74,7 @@ button {
   background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
-:focus-visible {
+:focus-visible:not(.site-search-field) {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -226,9 +226,11 @@ body.wide {
   margin: 0;
 }
 
-.site-search input {
+.site-search input,
+#site-search-input.site-search-field {
   display: block;
   width: 100%;
+  margin: 0;
   border: 1px solid color-mix(in srgb, var(--line) 90%, var(--muted));
   border-radius: 999px;
   background: color-mix(in srgb, var(--bg-deep) 55%, var(--bg));
@@ -238,14 +240,32 @@ body.wide {
   line-height: 1.35;
   padding: 0.48rem 0.95rem;
   outline: none;
+  appearance: none;
+  -webkit-appearance: none;
 }
 
-.site-search input::placeholder {
+.site-search input::-webkit-search-decoration,
+.site-search input::-webkit-search-cancel-button,
+.site-search input::-webkit-search-results-button,
+.site-search input::-webkit-search-results-decoration,
+#site-search-input.site-search-field::-webkit-search-decoration,
+#site-search-input.site-search-field::-webkit-search-cancel-button,
+#site-search-input.site-search-field::-webkit-search-results-button,
+#site-search-input.site-search-field::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+
+.site-search input::placeholder,
+#site-search-input.site-search-field::placeholder {
   color: var(--muted);
   opacity: 0.85;
 }
 
-.site-search input:focus-visible {
+.site-search input:focus,
+.site-search input:focus-visible,
+#site-search-input.site-search-field:focus,
+#site-search-input.site-search-field:focus-visible {
   outline: none;
   border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
@@ -335,9 +355,11 @@ body.wide {
     display: block !important;
   }
 
-  .site-search input {
+  .site-search input,
+  #site-search-input.site-search-field {
     font-size: 0.88rem;
     padding: 0.42rem 0.85rem;
+    border-radius: 999px;
   }
 
   .site-search-dropdown {

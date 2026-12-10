@@ -72,7 +72,15 @@ function isCurrent(href: string) {
             <div class="site-search-panel" id="site-search-panel" hidden>
               <form class="site-search" id="site-search-form" action="/search/" method="get" role="search">
                 <label class="visually-hidden" for="site-search-input">搜索文章</label>
-                <input id="site-search-input" type="search" name="q" autocomplete="off" enterkeyhint="search" placeholder="搜索文章" />
+                <input
+                  id="site-search-input"
+                  class="site-search-field"
+                  type="search"
+                  name="q"
+                  autocomplete="off"
+                  enterkeyhint="search"
+                  placeholder="搜索文章"
+                />
               </form>
               <div class="site-search-dropdown" id="site-search-dropdown" hidden></div>
             </div>
