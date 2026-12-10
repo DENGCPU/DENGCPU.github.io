@@ -238,6 +238,7 @@ import Base from '../../layouts/Base.astro';
     const privateToggle = document.querySelector('#private-toggle');
     const privateFields = document.querySelector('#private-fields');
     let fileSha = '';
+    let sourceReady = false;
     let originalDate = '';
     let isPrivatePost = false;
     let removed = false;
@@ -304,17 +305,84 @@ import Base from '../../layouts/Base.astro';
       }
     });
 
+    function postFilePath() {
+      return 'src/content/posts/' + editId + '.md';
+    }
+
+    function encodedPostPath(prefix) {
+      return prefix + postFilePath().split('/').map(encodeURIComponent).join('/');
+    }
+
+    async function readFromGithub() {
+      const apiPath = encodedPostPath('/repos/' + repo + '/contents/');
+      const token = savedToken();
+      let result = await github(token, apiPath);
+      if (!result.response.ok && token && (result.response.status === 401 || result.response.status === 403)) {
+        result = await github('', apiPath);
+      }
+      if (!result.response.ok) {
+        if (result.response.status === 403 || result.response.status === 429) {
+          throw new Error('GitHub 暂时限流了，原文没有加载出来。等一会儿再打开，或先连上令牌。');
+        }
+        throw new Error('没有读到这篇文章。');
+      }
+      const data = result.data;
+      const markdown = data.content ? base64ToUtf8(data.content) : await (await fetch(data.download_url)).text();
+      return { markdown, sha: data.sha || '' };
+    }
+
+    async function readOriginal() {
+      const localUrl = '/sources/' + editId.split('/').map(encodeURIComponent).join('/') + '.json/';
+      try {
+        const response = await fetch(localUrl, { cache: 'no-store' });
+        if (response.ok) {
+          const data = await response.json();
+          if (data && typeof data.markdown === 'string' && data.markdown.startsWith('---')) {
+            return { markdown: data.markdown, sha: '' };
+          }
+        }
+      } catch {}
+      try {
+        const response = await fetch(encodedPostPath('https://raw.githubusercontent.com/' + repo + '/master/'), {
+          cache: 'no-store',
+        });
+        if (response.ok) {
+          const markdown = await response.text();
+          if (markdown.startsWith('---')) return { markdown, sha: '' };
+        }
+      } catch {}
+      return readFromGithub();
+    }
+
+    function rememberSha() {
+      if (fileSha || !savedToken()) return;
+      const apiPath = encodedPostPath('/repos/' + repo + '/contents/');
+      github(savedToken(), apiPath)
+        .then((result) => {
+          if (result.response.ok && result.data.sha && !fileSha) fileSha = result.data.sha;
+        })
+        .catch(() => {});
+    }
+
+    async function ensureFileSha(token) {
+      if (fileSha) return;
+      const result = await github(token, encodedPostPath('/repos/' + repo + '/contents/'));
+      if (result.response.ok && result.data.sha) {
+        fileSha = result.data.sha;
+        return;
+      }
+      if (result.response.status === 403 || result.response.status === 429) {
+        throw new Error('GitHub 暂时限流了。等一会儿再保存。');
+      }
+      throw new Error('没有读到这篇文章的版本，请重新打开这一页。');
+    }
+
     async function loadPost() {
       if (!editId) return;
       say('正在读取原文…');
-      const filePath = 'src/content/posts/' + editId + '.md';
-      const apiPath = '/repos/' + repo + '/contents/' + filePath.split('/').map(encodeURIComponent).join('/');
-      let result = await github('', apiPath);
-      if (!result.response.ok && savedToken()) result = await github(savedToken(), apiPath);
-      if (!result.response.ok) throw new Error('没有读到这篇文章。');
-      const data = result.data;
-      fileSha = data.sha;
-      const markdown = data.content ? base64ToUtf8(data.content) : await (await fetch(data.download_url)).text();
+      const loaded = await readOriginal();
+      if (loaded.sha) fileSha = loaded.sha;
+      const markdown = loaded.markdown;
       const parsed = parseFrontmatter(markdown);
       originalDate = parsed.data.date || '';
       if (parsed.data.private === 'true') {
@@ -337,6 +405,8 @@ import Base from '../../layouts/Base.astro';
           form.querySelector('[name="series"]').value = parsed.data.series || '';
           form.querySelector('[name="summary"]').value = parsed.data.summary || '';
         }
+        sourceReady = true;
+        rememberSha();
         say(knownTitle ? '标题已经在。输入密码后才能改正文。' : '输入密码，打开原文后再改。');
         return;
       }
@@ -346,6 +416,8 @@ import Base from '../../layouts/Base.astro';
       form.querySelector('[name="summary"]').value = parsed.data.summary || '';
       setEditorMarkdown(parsed.body.replace(/^\n/, '').replace(/\n$/, ''));
       postLoaded = true;
+      sourceReady = true;
+      rememberSha();
       maybeRestoreDraft();
       say('');
     }
@@ -475,7 +547,7 @@ import Base from '../../layouts/Base.astro';
         say('先把 GitHub 令牌粘贴到上面。');
         return;
       }
-      if (!fileSha) {
+      if (!fileSha && !sourceReady) {
         say('还没读到这篇文章，稍后再删。');
         return;
       }
@@ -501,7 +573,7 @@ import Base from '../../layouts/Base.astro';
     deleteConfirm?.addEventListener('click', async () => {
       if (removed) return;
       const token = (tokenInput?.value || '').trim() || savedToken();
-      if (!token || !fileSha) {
+      if (!token) {
         deleteDialog?.close();
         say('先把 GitHub 令牌粘贴到上面。');
         return;
@@ -585,6 +657,7 @@ import Base from '../../layouts/Base.astro';
     }
 
     async function updatePost(token, post, password) {
+      await ensureFileSha(token);
       const filePath = 'src/content/posts/' + editId + '.md';
       const iso = originalDate || shanghaiStamp().iso;
       const markdown = password
@@ -614,6 +687,7 @@ import Base from '../../layouts/Base.astro';
     }
 
     async function removePost(token) {
+      await ensureFileSha(token);
       const filePath = 'src/content/posts/' + editId + '.md';
       const title = (form.querySelector('[name="title"]').value || '').trim();
       const response = await fetch(
@@ -968,9 +1042,15 @@ import Base from '../../layouts/Base.astro';
       showDraftBanner(draft, 'overwrite');
     }
 
+    let pendingEditorMarkdown = null;
+
     function setEditorMarkdown(markdown) {
       const value = markdown || '';
-      if (contentField) contentField.value = value;
+      if (!contentField) {
+        pendingEditorMarkdown = value;
+        return;
+      }
+      contentField.value = value;
       renderPreview();
       updateEditorCount();
     }
@@ -1265,11 +1345,17 @@ import Base from '../../layouts/Base.astro';
     function initEditor() {
       contentField = document.querySelector('#md-content');
       mdPreview = document.querySelector('#md-preview');
+      if (pendingEditorMarkdown != null && contentField) {
+        contentField.value = pendingEditorMarkdown;
+        pendingEditorMarkdown = null;
+        updateEditorCount();
+      }
       const editor = document.querySelector('#md-editor');
       if (!editor || !contentField || !window.markdownit) return;
 
       mdEditor = window.markdownit({ html: true, linkify: true });
       mdEditor.validateLink = (url) => /^(https?:|mailto:|\/|#)/.test(url);
+      if (contentField.value) renderPreview();
 
       const pop = document.querySelector('#md-pop');
       const popInput = document.querySelector('#md-pop-input');
